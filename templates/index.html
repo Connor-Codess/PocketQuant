@@ -1,0 +1,520 @@
+<!-- DOCTYPE tells the browser this is an HTML5 document -->
+<!DOCTYPE html>
+<!-- lang="en" helps screen readers and search engines know the language -->
+<html lang="en">
+<head>
+<!-- charset: which character encoding to use (UTF-8 covers virtually all characters) -->
+<meta charset="UTF-8">
+<!-- viewport: makes the page scale properly on mobile devices -->
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<!-- What shows in the browser tab -->
+<title>PocketQuant</title>
+
+<!-- Google Fonts: preconnect speeds up the font download by starting the
+     connection to Google's servers early, before we actually request the fonts -->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<!-- Load two font families with specific weights (400=regular, 500=medium, 600=semibold) -->
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+
+<!-- Chart.js: the library that draws our price chart on a <canvas> element -->
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4"></script>
+<!-- date-fns adapter: Chart.js needs this plugin to understand date strings
+     on the x-axis and format them as "Jan 2025", "Feb 2025", etc. -->
+<script src="https://cdn.jsdelivr.net/npm/chartjs-adapter-date-fns@3"></script>
+
+<style>
+  /* --- CSS RESET --- */
+  /* Remove default browser margins/padding and use border-box sizing
+     so that padding is included in element widths (much easier to work with) */
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  /* --- BASE STYLES --- */
+  body {
+    background: #0a0a0f;                        /* near-black background */
+    color: #e8e4dd;                              /* warm off-white text */
+    font-family: 'IBM Plex Sans', sans-serif;    /* default body font */
+    min-height: 100vh;                           /* at least full viewport height */
+  }
+
+  /* --- HEADER --- */
+  /* flexbox: puts children (logo + search) in a horizontal row */
+  header {
+    display: flex;                               /* horizontal layout */
+    align-items: center;                         /* vertically center children */
+    justify-content: space-between;              /* push logo left, search right */
+    padding: 24px 40px;                          /* inner spacing */
+    border-bottom: 1px solid #1e1e28;            /* subtle divider line */
+  }
+
+  /* The "POCKETQUANT" text in the header */
+  .logo {
+    font-family: 'IBM Plex Mono', monospace;     /* monospace for that terminal/finance feel */
+    font-size: 18px;
+    font-weight: 600;
+    color: #c8a96e;                              /* gold accent -- signature color */
+    letter-spacing: 2px;                         /* spread letters apart */
+    text-transform: uppercase;                   /* force all caps */
+  }
+
+  /* Wrapper div around the search input (useful if we want to add an icon later) */
+  .search-wrap {
+    position: relative;
+  }
+
+  /* The ticker search box */
+  .search-input {
+    background: #111118;                         /* dark surface color */
+    border: 1px solid #2a2a35;                   /* subtle border */
+    color: #e8e4dd;                              /* text color */
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 15px;
+    padding: 10px 16px;
+    width: 240px;
+    border-radius: 4px;                          /* slightly rounded corners */
+    outline: none;                               /* remove the default blue focus ring */
+    text-transform: uppercase;                   /* auto-capitalize typed text */
+    letter-spacing: 1px;
+    transition: border-color 0.2s;               /* smooth border color change on focus */
+  }
+
+  /* Placeholder text styling ("Ticker...") */
+  .search-input::placeholder {
+    color: #555;
+    text-transform: uppercase;
+    letter-spacing: 1px;
+  }
+
+  /* When the input is focused/clicked, highlight the border gold */
+  .search-input:focus {
+    border-color: #c8a96e;
+  }
+
+  /* --- MAIN CONTENT AREA --- */
+  main {
+    max-width: 1200px;                           /* don't stretch too wide on big monitors */
+    margin: 0 auto;                              /* center horizontally */
+    padding: 32px 40px;
+  }
+
+  /* --- TICKER HEADER (symbol + price above the chart) --- */
+  /* Hidden by default, shown when data loads by adding the "visible" class */
+  .ticker-header {
+    display: none;                               /* hidden until we have data */
+    align-items: baseline;                       /* align text along the bottom of the letters */
+    gap: 16px;                                   /* space between symbol and price */
+    margin-bottom: 20px;
+  }
+
+  /* When JS adds the "visible" class, switch from hidden to flex layout */
+  .ticker-header.visible { display: flex; }
+
+  /* The ticker symbol (e.g., "AAPL") */
+  .ticker-symbol {
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 28px;
+    font-weight: 600;
+    color: #c8a96e;                              /* gold */
+  }
+
+  /* The price next to the symbol */
+  .ticker-price {
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 28px;
+    font-weight: 500;
+    color: #e8e4dd;
+  }
+
+  /* --- CHART CONTAINER --- */
+  .chart-container {
+    background: #111118;                         /* dark card surface */
+    border: 1px solid #1e1e28;
+    border-radius: 6px;
+    padding: 24px;
+    margin-bottom: 28px;
+    height: 380px;                               /* fixed height so Chart.js knows how big to draw */
+    display: none;                               /* hidden until data loads */
+  }
+
+  .chart-container.visible { display: block; }
+
+  /* --- METRICS GRID --- */
+  /* CSS Grid creates a responsive card layout -- each card is at least 180px wide,
+     and the grid auto-fills as many columns as fit in the available space */
+  .metrics-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+    gap: 16px;                                   /* space between cards */
+    display: none;                               /* hidden until data loads */
+  }
+
+  .metrics-grid.visible { display: grid; }
+
+  /* Each individual metric card */
+  .metric-card {
+    background: #111118;
+    border: 1px solid #1e1e28;
+    border-radius: 6px;
+    padding: 20px;
+  }
+
+  /* The small label above each value (e.g., "MARKET CAP") */
+  .metric-label {
+    font-family: 'IBM Plex Sans', sans-serif;
+    font-size: 11px;
+    font-weight: 500;
+    text-transform: uppercase;                   /* all caps for that Bloomberg look */
+    letter-spacing: 1.5px;
+    color: #6b6b78;                              /* muted gray */
+    margin-bottom: 8px;
+  }
+
+  /* The large number value (e.g., "$255.78") */
+  .metric-value {
+    font-family: 'IBM Plex Mono', monospace;     /* monospace so numbers align nicely */
+    font-size: 20px;
+    font-weight: 500;
+    color: #e8e4dd;
+  }
+
+  /* --- UI STATES --- */
+  /* These are the different "screens" the user sees:
+     empty state (initial), loading, error, or data */
+
+  /* What you see before searching anything */
+  .empty-state {
+    text-align: center;
+    padding: 120px 20px;
+    color: #3a3a48;
+  }
+
+  .empty-state .prompt {
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 16px;
+    letter-spacing: 1px;
+  }
+
+  /* Shown while waiting for the API response */
+  .loading {
+    display: none;
+    text-align: center;
+    padding: 80px 20px;
+  }
+
+  .loading.visible {
+    display: block;
+  }
+
+  .loading-text {
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 14px;
+    color: #6b6b78;
+    letter-spacing: 1px;
+  }
+
+  /* Shown when something goes wrong (bad ticker, network error) */
+  .error-msg {
+    display: none;
+    text-align: center;
+    padding: 80px 20px;
+  }
+
+  .error-msg.visible { display: block; }
+
+  .error-msg p {
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 14px;
+    color: #8b4040;                              /* muted red for errors */
+    letter-spacing: 0.5px;
+  }
+</style>
+</head>
+<body>
+
+<!-- === HEADER: logo on left, search input on right === -->
+<header>
+  <div class="logo">PocketQuant</div>
+  <div class="search-wrap">
+    <!-- autofocus: cursor starts here when the page loads -->
+    <input type="text" class="search-input" id="tickerInput" placeholder="Ticker..." autofocus>
+  </div>
+</header>
+
+<!-- === MAIN CONTENT === -->
+<main>
+  <!-- Empty state: shown on first load before any search -->
+  <div class="empty-state" id="emptyState">
+    <p class="prompt">Enter a ticker to begin</p>
+  </div>
+
+  <!-- Loading state: shown while waiting for API response -->
+  <div class="loading" id="loading">
+    <p class="loading-text">Loading...</p>
+  </div>
+
+  <!-- Error state: shown when the API returns an error -->
+  <div class="error-msg" id="errorMsg">
+    <p id="errorText"></p>
+  </div>
+
+  <!-- Ticker header: symbol + price displayed above the chart -->
+  <div class="ticker-header" id="tickerHeader">
+    <span class="ticker-symbol" id="tickerSymbol"></span>
+    <span class="ticker-price" id="tickerPrice"></span>
+  </div>
+
+  <!-- Chart: Chart.js draws on this canvas element -->
+  <div class="chart-container" id="chartContainer">
+    <canvas id="priceChart"></canvas>
+  </div>
+
+  <!-- Metrics grid: 7 cards showing key financial data -->
+  <div class="metrics-grid" id="metricsGrid">
+    <div class="metric-card">
+      <div class="metric-label">Market Cap</div>
+      <div class="metric-value" id="metricCap">--</div>
+    </div>
+    <div class="metric-card">
+      <div class="metric-label">Volume</div>
+      <div class="metric-value" id="metricVol">--</div>
+    </div>
+    <div class="metric-card">
+      <div class="metric-label">52W High</div>
+      <div class="metric-value" id="metric52H">--</div>
+    </div>
+    <div class="metric-card">
+      <div class="metric-label">52W Low</div>
+      <div class="metric-value" id="metric52L">--</div>
+    </div>
+    <div class="metric-card">
+      <div class="metric-label">Beta (1Y)</div>
+      <div class="metric-value" id="metricBeta">--</div>
+    </div>
+    <div class="metric-card">
+      <div class="metric-label">P/E Ratio</div>
+      <div class="metric-value" id="metricPE">--</div>
+    </div>
+    <div class="metric-card">
+      <div class="metric-label">TTM EPS</div>
+      <div class="metric-value" id="metricEPS">--</div>
+    </div>
+  </div>
+</main>
+
+<!-- === JAVASCRIPT === -->
+<script>
+  // --- GRAB REFERENCES TO DOM ELEMENTS ---
+  // document.getElementById finds an HTML element by its id attribute
+  // We store these in variables so we don't have to look them up every time
+  const input = document.getElementById('tickerInput');          // the search box
+  const emptyState = document.getElementById('emptyState');      // "Enter a ticker" message
+  const loading = document.getElementById('loading');            // "Loading..." message
+  const errorMsg = document.getElementById('errorMsg');          // error container
+  const errorText = document.getElementById('errorText');        // the actual error text
+  const tickerHeader = document.getElementById('tickerHeader');  // symbol + price bar
+  const chartContainer = document.getElementById('chartContainer'); // chart wrapper
+  const metricsGrid = document.getElementById('metricsGrid');    // metrics cards wrapper
+
+  // Keep a reference to the Chart.js instance so we can destroy it
+  // before creating a new one (Chart.js requires this)
+  let chart = null;
+
+  // --- STATE MANAGEMENT ---
+  // hideAll() clears the screen by hiding every possible UI state.
+  // We call this before showing whichever state we need (loading, error, data).
+  // This pattern is called "hide everything, then show one thing."
+  function hideAll() {
+    emptyState.classList.remove('visible');
+    emptyState.style.display = 'none';           // extra hide for empty state so it never comes back
+    loading.classList.remove('visible');
+    errorMsg.classList.remove('visible');
+    tickerHeader.classList.remove('visible');
+    chartContainer.classList.remove('visible');
+    metricsGrid.classList.remove('visible');
+  }
+
+  // --- FORMATTING HELPERS ---
+  // These convert raw numbers into human-readable strings
+
+  // formatCap: turns 3755141989200 into "$3.76T"
+  // Uses scientific notation thresholds: 1e12 = 1 trillion, 1e9 = 1 billion
+  function formatCap(val) {
+    if (val == null) return '--';                 // null/undefined = no data
+    if (val >= 1e12) return '$' + (val / 1e12).toFixed(2) + 'T';
+    if (val >= 1e9)  return '$' + (val / 1e9).toFixed(2) + 'B';
+    return '$' + (val / 1e6).toFixed(2) + 'M';
+  }
+
+  // formatVol: turns 54300000 into "54.30M"
+  function formatVol(val) {
+    if (val == null) return '--';
+    if (val >= 1e6) return (val / 1e6).toFixed(2) + 'M';
+    if (val >= 1e3) return (val / 1e3).toFixed(1) + 'K';
+    return val.toString();
+  }
+
+  // formatNum: turns 255.78 into "255.78" with locale-appropriate commas
+  // toLocaleString adds commas for thousands (e.g., "1,234.56")
+  function formatNum(val) {
+    if (val == null) return '--';
+    return val.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  }
+
+  // --- MAIN FETCH FUNCTION ---
+  // "async" means this function can use "await" to pause while waiting
+  // for network requests, without freezing the entire page
+  async function fetchTicker(ticker) {
+    // Step 1: Show loading state
+    hideAll();
+    loading.classList.add('visible');
+
+    try {
+      // Step 2: Make an HTTP GET request to our Flask backend
+      // encodeURIComponent escapes special characters in the ticker
+      // (e.g., spaces or & symbols that would break the URL)
+      const resp = await fetch('/api/metrics?ticker=' + encodeURIComponent(ticker));
+
+      // Step 3: Parse the JSON response body into a JavaScript object
+      const data = await resp.json();
+
+      // Step 4: Clear loading state
+      hideAll();
+
+      // Step 5: Check if the server sent back an error
+      if (data.error) {
+        errorText.textContent = data.error;       // set the error message text
+        errorMsg.classList.add('visible');         // show the error container
+        return;                                    // stop here, don't render data
+      }
+
+      // Step 6: Populate the ticker header (symbol + price)
+      document.getElementById('tickerSymbol').textContent = data.ticker;
+      document.getElementById('tickerPrice').textContent = '$' + formatNum(data.price);
+      tickerHeader.classList.add('visible');
+
+      // Step 7: Populate all 7 metric cards with formatted values
+      document.getElementById('metricCap').textContent = formatCap(data.market_cap);
+      document.getElementById('metricVol').textContent = formatVol(data.volume);
+      document.getElementById('metric52H').textContent = '$' + formatNum(data.high_52w);
+      document.getElementById('metric52L').textContent = '$' + formatNum(data.low_52w);
+      // Ternary operator: condition ? valueIfTrue : valueIfFalse
+      // If beta is null, show "--" instead of crashing
+      document.getElementById('metricBeta').textContent = data.beta != null ? data.beta.toFixed(4) : '--';
+      document.getElementById('metricPE').textContent = data.pe_ratio != null ? data.pe_ratio.toFixed(2) : '--';
+      document.getElementById('metricEPS').textContent = data.ttm_eps != null ? '$' + data.ttm_eps.toFixed(2) : '--';
+      metricsGrid.classList.add('visible');
+
+      // Step 8: Draw the price chart
+      renderChart(data.chart, data.ticker);
+      chartContainer.classList.add('visible');
+
+    } catch (err) {
+      // If the network request itself fails (server down, no internet, etc.)
+      hideAll();
+      errorText.textContent = 'Failed to fetch data. Please try again.';
+      errorMsg.classList.add('visible');
+    }
+  }
+
+  // --- CHART RENDERING ---
+  function renderChart(chartData, ticker) {
+    // If a chart already exists from a previous search, destroy it first.
+    // Chart.js won't let you create two charts on the same canvas.
+    if (chart) {
+      chart.destroy();
+    }
+
+    // Get the 2D drawing context from the canvas element
+    // This is how Chart.js (and all canvas drawing) works -- you draw on the "context"
+    const ctx = document.getElementById('priceChart').getContext('2d');
+
+    // Create a new Chart.js instance
+    // The config object has three main sections: type, data, and options
+    chart = new Chart(ctx, {
+      type: 'line',                              // line chart (vs bar, pie, etc.)
+      data: {
+        // datasets is an array -- you could have multiple lines, but we just have one
+        datasets: [{
+          label: ticker,                         // used in tooltips
+          data: chartData,                       // array of {x: "2025-02-17", y: 255.78}
+          borderColor: '#c8a96e',                // the line color (gold)
+          borderWidth: 1.5,                      // line thickness in pixels
+          backgroundColor: 'rgba(200, 169, 110, 0.06)', // very subtle gold fill below the line
+          fill: true,                            // fill the area under the line
+          pointRadius: 0,                        // no dots on each data point (cleaner look)
+          pointHitRadius: 8,                     // invisible hover zone so tooltips still work
+          tension: 0.1,                          // slight curve smoothing (0 = sharp corners)
+        }]
+      },
+      options: {
+        responsive: true,                        // resize with the container
+        maintainAspectRatio: false,              // use the container's height instead of a ratio
+        interaction: {
+          intersect: false,                      // tooltip shows when hovering anywhere on x-axis
+          mode: 'index',                         // snap tooltip to nearest data point
+        },
+        plugins: {
+          legend: { display: false },            // hide the legend (we only have one line)
+          tooltip: {
+            // Style the tooltip to match our dark theme
+            backgroundColor: '#1a1a24',
+            borderColor: '#2a2a35',
+            borderWidth: 1,
+            titleFont: { family: 'IBM Plex Mono', size: 12 },
+            bodyFont: { family: 'IBM Plex Mono', size: 13 },
+            titleColor: '#6b6b78',               // muted date
+            bodyColor: '#e8e4dd',                // bright price
+            padding: 12,
+            displayColors: false,                // hide the color swatch in the tooltip
+            callbacks: {
+              // Custom label format: show "$255.78" instead of just "255.78"
+              label: function(ctx) {
+                return '$' + ctx.parsed.y.toFixed(2);
+              }
+            }
+          }
+        },
+        scales: {
+          x: {
+            type: 'time',                        // tell Chart.js the x-axis has date values
+            time: {
+              unit: 'month',                     // group ticks by month
+              displayFormats: { month: 'MMM yyyy' } // "Jan 2025" format
+            },
+            grid: { color: '#1a1a24', drawBorder: false }, // very faint grid lines
+            ticks: {
+              color: '#4a4a58',                  // muted tick label color
+              font: { family: 'IBM Plex Mono', size: 11 },
+              maxTicksLimit: 6,                  // don't overcrowd the x-axis
+            },
+            border: { display: false },          // hide the axis line itself
+          },
+          y: {
+            position: 'right',                   // y-axis on the right (Bloomberg convention)
+            grid: { color: '#1a1a24', drawBorder: false },
+            ticks: {
+              color: '#4a4a58',
+              font: { family: 'IBM Plex Mono', size: 11 },
+              // Format y-axis labels as "$200", "$250", etc.
+              callback: function(val) { return '$' + val.toFixed(0); }
+            },
+            border: { display: false },
+          }
+        }
+      }
+    });
+  }
+
+  // --- EVENT LISTENER ---
+  // Listen for keydown events on the search input.
+  // When the user presses Enter, grab the ticker value and fetch its data.
+  // addEventListener is how you react to user interactions in JavaScript.
+  input.addEventListener('keydown', function(e) {
+    if (e.key === 'Enter') {                     // only trigger on Enter key
+      const ticker = input.value.trim();         // get the text, remove whitespace
+      if (ticker) fetchTicker(ticker);           // only fetch if they actually typed something
+    }
+  });
+</script>
+
+</body>
+</html>
